@@ -14,4 +14,5 @@ export function supabase(): SupabaseClient | null {
 }
 
 export const accountsEnabled = Boolean(url && key);
-export const googleSignInEnabled = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN === "true";
+// Google sign-in is shown by default. Set NEXT_PUBLIC_GOOGLE_SIGN_IN=false to hide it.
+export const googleSignInEnabled = process.env.NEXT_PUBLIC_GOOGLE_SIGN_IN !== "false";

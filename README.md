@@ -22,7 +22,7 @@ npm run dev
 
 1. Create a project, then run [`supabase/schema.sql`](supabase/schema.sql) in the SQL Editor (it's safe to re-run).
 2. Authentication -> URL Configuration: set **Site URL** to the production URL and add `https://*.vercel.app/**` and `http://localhost:3000/**` to **Redirect URLs**, so magic links and invite links return to the app.
-3. Optional Google sign-in: enable the Google provider with a Google OAuth client, then set `NEXT_PUBLIC_GOOGLE_SIGN_IN=true`.
+3. Google sign-in: in Google Cloud, create an OAuth client (Web application) with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then paste its client ID and secret into Supabase -> Authentication -> Sign In / Providers -> Google. The button shows by default; set `NEXT_PUBLIC_GOOGLE_SIGN_IN=false` to hide it.
 
 ## Deploy on Vercel
 

@@ -102,6 +102,23 @@ export function exampleTrip(): Trip {
   };
 }
 
+/**
+ * A Postgres timestamp as microseconds since 1970, for comparing versions. Accepts both "2026-12-06T02:44:52.123456+00:00"
+ * (the REST API) and "2026-12-06 02:44:52.123456+00" (Realtime). Missing or unreadable values sort first.
+ */
+export function versionMicros(v: string | null | undefined): number {
+  if (!v) return -Infinity;
+  const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d+))?\s*(Z|[+-]\d\d(?::?\d\d)?)?$/i.exec(v.trim());
+  if (!m) { const t = Date.parse(v); return Number.isNaN(t) ? -Infinity : t * 1000; }
+  let tz = m[4] ?? "Z";
+  if (/^[+-]\d\d$/.test(tz)) tz += ":00";
+  else if (/^[+-]\d{4}$/.test(tz)) tz = tz.slice(0, 3) + ":" + tz.slice(3);
+  const sec = Date.parse(`${m[1]}T${m[2]}${tz.toUpperCase()}`);
+  if (Number.isNaN(sec)) return -Infinity;
+  const frac = Number(((m[3] ?? "") + "000000").slice(0, 6));
+  return sec * 1000 + frac;
+}
+
 export const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
 export function googleMapsUrl(s: Stop) {

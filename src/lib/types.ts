@@ -27,10 +27,19 @@ export interface Trip {
   days: Day[];
   updatedAt: number;
   updatedBy: string | null;
+  /** The server's updated_at for this copy, used to detect edits made by others in the meantime. */
+  version?: string | null;
   ownerId: string | null;
   role: Role;
   example?: boolean;
 }
+
+/** What happened to a save. "conflict" and "readonly" carry the trip as it now stands on the server. */
+export type SaveResult =
+  | { status: "saved"; trip: Trip }
+  | { status: "conflict"; trip: Trip }
+  | { status: "readonly"; trip: Trip }
+  | { status: "gone" };
 
 export type StoreEvent = { type: "upsert"; trip: Trip } | { type: "delete"; id: string } | { type: "reload" };
 

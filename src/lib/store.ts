@@ -1,13 +1,15 @@
 import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
-import type { Invite, Member, Role, StoreEvent, Trip } from "./types";
-import { clone } from "./util";
+import type { Invite, Member, Role, SaveResult, StoreEvent, Trip } from "./types";
+import { clone, versionMicros } from "./util";
 
 export interface TripStore {
   kind: "local" | "cloud";
   load(): Promise<Trip[]>;
   subscribe(cb: (ev: StoreEvent) => void): () => void;
-  create(trip: Trip): Promise<void>;
-  save(trip: Trip): Promise<void>;
+  /** Creates the trip and returns it as stored. */
+  create(trip: Trip): Promise<Trip>;
+  /** Saves the trip only if the stored copy is still at `baseVersion`; otherwise says why it didn't. */
+  save(trip: Trip, baseVersion: string | null): Promise<SaveResult>;
   remove(id: string): Promise<void>;
   leave?(id: string): Promise<void>;
 }
@@ -28,8 +30,8 @@ export class LocalStore implements TripStore {
   private persist() {
     localStorage.setItem(LS_KEY, JSON.stringify([...this.trips.values()]));
   }
-  async create(trip: Trip) { this.trips.set(trip.id, clone(trip)); this.persist(); }
-  async save(trip: Trip) { this.trips.set(trip.id, clone(trip)); this.persist(); }
+  async create(trip: Trip) { this.trips.set(trip.id, clone(trip)); this.persist(); return clone(trip); }
+  async save(trip: Trip): Promise<SaveResult> { this.trips.set(trip.id, clone(trip)); this.persist(); return { status: "saved", trip: clone(trip) }; }
   async remove(id: string) { this.trips.delete(id); this.persist(); }
 }
 
@@ -40,8 +42,10 @@ interface TripRow {
 }
 const rowToTrip = (r: TripRow, role: Role): Trip => ({
   id: r.id, ownerId: r.owner_id, name: r.name, start: r.start_date ?? "", currency: r.currency,
-  days: Array.isArray(r.days) ? r.days : [], updatedAt: Date.parse(r.updated_at), updatedBy: r.updated_by, role,
+  days: Array.isArray(r.days) ? r.days : [], updatedAt: Math.floor(versionMicros(r.updated_at) / 1000), updatedBy: r.updated_by, role,
+  version: r.updated_at,
 });
+const COLS = "id, owner_id, name, start_date, currency, days, updated_at, updated_by";
 
 export class CloudStore implements TripStore {
   kind = "cloud" as const;
@@ -50,7 +54,7 @@ export class CloudStore implements TripStore {
 
   async load() {
     const [{ data: trips, error }, { data: mem }] = await Promise.all([
-      this.sb.from("trips").select("id, owner_id, name, start_date, currency, days, updated_at, updated_by"),
+      this.sb.from("trips").select(COLS),
       this.sb.from("trip_members").select("trip_id, role").eq("user_id", this.userId),
     ]);
     if (error) throw error;
@@ -77,16 +81,41 @@ export class CloudStore implements TripStore {
   }
 
   async create(trip: Trip) {
-    const { error } = await this.sb.from("trips").insert({
+    const { data, error } = await this.sb.from("trips").insert({
       id: trip.id, name: trip.name, start_date: trip.start || null, currency: trip.currency, days: trip.days,
-    });
+    }).select(COLS).single();
     if (error) throw error;
+    return rowToTrip(data as TripRow, "owner");
   }
-  async save(trip: Trip) {
-    const { error } = await this.sb.from("trips")
+
+  /**
+   * Writes the trip only if nobody changed it since `baseVersion`. Row-level security makes an update that isn't
+   * allowed match zero rows without an error, so zero rows is checked here: the trip is gone, the caller can no
+   * longer edit it, or someone else saved first (a conflict, returned with their version so the caller can re-apply).
+   */
+  async save(trip: Trip, baseVersion: string | null): Promise<SaveResult> {
+    let q = this.sb.from("trips")
       .update({ name: trip.name, start_date: trip.start || null, currency: trip.currency, days: trip.days })
       .eq("id", trip.id);
+    q = baseVersion ? q.eq("updated_at", baseVersion) : q.is("updated_at", null);
+    const { data, error } = await q.select(COLS);
     if (error) throw error;
+    if (data && data.length) { const r = data[0] as TripRow; return { status: "saved", trip: rowToTrip(r, this.roleFor(r)) }; }
+
+    const [{ data: cur, error: e2 }, { data: mem }] = await Promise.all([
+      this.sb.from("trips").select(COLS).eq("id", trip.id).maybeSingle(),
+      this.sb.from("trip_members").select("role").eq("trip_id", trip.id).eq("user_id", this.userId).maybeSingle(),
+    ]);
+    if (e2) throw e2;
+    if (!cur) { this.roles.delete(trip.id); return { status: "gone" }; }
+    const row = cur as TripRow;
+    if (row.owner_id !== this.userId) {
+      if (mem?.role) this.roles.set(trip.id, mem.role as Role); else this.roles.delete(trip.id);
+    }
+    const now = rowToTrip(row, this.roleFor(row));
+    if (now.role === "viewer" || (row.owner_id !== this.userId && !mem)) return { status: "readonly", trip: now };
+    if (versionMicros(row.updated_at) === versionMicros(baseVersion)) throw new Error("The trip didn't save. Try again.");
+    return { status: "conflict", trip: now };
   }
   async remove(id: string) {
     const { error } = await this.sb.from("trips").delete().eq("id", id);

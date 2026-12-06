@@ -21,7 +21,12 @@ npm run dev
 ## Supabase setup
 
 1. Create a project, then run [`supabase/schema.sql`](supabase/schema.sql) in the SQL Editor (it's safe to re-run).
-2. Authentication -> URL Configuration: set **Site URL** to the production URL and add `https://*.vercel.app/**` and `http://localhost:3000/**` to **Redirect URLs**, so magic links and invite links return to the app.
+2. Authentication -> URL Configuration: set **Site URL** to the production URL, and list only your own addresses under **Redirect URLs**, so magic links and invite links return to the app:
+   - `https://travelplanner-coral-two.vercel.app/**` (production)
+   - `https://travelplanner-*-akimoto-s-team.vercel.app/**` (this project's Vercel previews)
+   - `http://localhost:3000/**` (local development)
+
+   Never add `https://*.vercel.app/**`: anyone can host a site on vercel.app, and a sign-in link sent there would let them sign in as the person who clicked it.
 3. Optional Google sign-in: enable the Google provider with a Google OAuth client, then set `NEXT_PUBLIC_GOOGLE_SIGN_IN=true`.
 
 ## Deploy on Vercel
